@@ -91,6 +91,22 @@ describe("patterns.scan_line", function()
     end
   end)
 
+  it("extracts FQN with single-package-prefix", function()
+    local r = P.scan_line("\tat com.Foo.bar(Foo.java:1)")
+    local fqn
+    for _, m in ipairs(r) do if m.kind == "class" and m.fqn then fqn = m.fqn end end
+    assert.same("com.Foo", fqn)
+  end)
+
+  it("FQN class record span is exclusive-end and matches substring exactly", function()
+    local line = "\tat com.foo.bar.MyClass.method(MyClass.java:42)"
+    local r = P.scan_line(line)
+    local rec
+    for _, m in ipairs(r) do if m.kind == "class" and m.fqn then rec = m end end
+    assert.is_not_nil(rec)
+    assert.same("com.foo.bar.MyClass", line:sub(rec.s, rec.e - 1))
+  end)
+
   it("emits only one level record per line (first match)", function()
     local r = P.scan_line("ERROR then WARN later")
     local levels = 0

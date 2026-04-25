@@ -4,7 +4,9 @@ local MAX_LINE = 1000
 
 -- Structural stack-trace patterns. Order matters only for the `at` form,
 -- which is detected separately so we can still extract classes from it.
-local AT_FRAME = "^%s*at%s+[%w%._$]+%(.-%)$"
+-- The `()` capture marks the byte position right after `at%s+`, i.e. the
+-- start of the FQN. We reuse that position later to extract the class.
+local AT_FRAME = "^%s*at%s+()[%w%._$]+%(.-%)$"
 
 local STRUCTURAL = {
   "^%s*Caused by:%s+",
@@ -73,8 +75,6 @@ local function extract_fqn(line, at_kw_end, paren_pos)
       if cur_s < i then
         local text = line:sub(cur_s, i - 1)
         tokens[#tokens + 1] = { s = cur_s, e = i, text = text, first = text:sub(1, 1) }
-      else
-        tokens[#tokens + 1] = nil
       end
       cur_s = i + 1
     elseif not c:match("[%w_$]") then
@@ -127,8 +127,8 @@ function M.scan_line(line)
   if not line or #line == 0 or #line > MAX_LINE then return {} end
 
   local out = {}
-  local at_s, at_e = line:find(AT_FRAME)
-  local is_at = at_s ~= nil
+  local fqn_start = line:match(AT_FRAME)
+  local is_at = fqn_start ~= nil
   local structural = is_at or is_structural(line)
 
   if structural then
@@ -159,38 +159,37 @@ function M.scan_line(line)
 
   -- Class extraction: only on `at` frame lines.
   if is_at then
-    -- Locate `at` keyword and the `(` that opens the file/method group.
-    local kw_s, kw_e = line:find("at%s")
-    if kw_s then
-      -- kw_e points at the whitespace; the actual keyword ends at kw_e - 1.
-      local at_kw_end = kw_e - 1
-      local paren_pos = line:find("(", at_kw_end + 1, true)
-      if paren_pos then
-        local fqn, fs, fe = extract_fqn(line, at_kw_end, paren_pos)
-        if fqn then
-          out[#out + 1] = {
-            kind = "class",
-            s = fs,
-            e = fe,
-            text = fqn,
-            fqn = fqn,
-          }
-        end
-        -- File-form: `[A-Z][%w_]*%.java` between `(` and the next `:` or `)`.
-        local close = line:find("[:%)]", paren_pos + 1)
-        local segment_end = close or (#line + 1)
-        local fseg = line:sub(paren_pos + 1, segment_end - 1)
-        local rs, re, fname = fseg:find("([A-Z][%w_]*%.java)")
-        if rs then
-          local abs_s = paren_pos + rs
-          local abs_e = paren_pos + re + 1
-          out[#out + 1] = {
-            kind = "class",
-            s = abs_s,
-            e = abs_e,
-            text = fname,
-          }
-        end
+    -- `fqn_start` is the byte position right after the `at ` keyword
+    -- (captured by AT_FRAME). Use `at_kw_end = fqn_start - 1` so it
+    -- behaves like the previous "end of keyword" index expected by
+    -- extract_fqn (which scans starting at `at_kw_end + 1`).
+    local at_kw_end = fqn_start - 1
+    local paren_pos = line:find("(", at_kw_end + 1, true)
+    if paren_pos then
+      local fqn, fs, fe = extract_fqn(line, at_kw_end, paren_pos)
+      if fqn then
+        out[#out + 1] = {
+          kind = "class",
+          s = fs,
+          e = fe,
+          text = fqn,
+          fqn = fqn,
+        }
+      end
+      -- File-form: `[A-Z][%w_]*%.java` between `(` and the next `:` or `)`.
+      local close = line:find("[:%)]", paren_pos + 1)
+      local segment_end = close or (#line + 1)
+      local fseg = line:sub(paren_pos + 1, segment_end - 1)
+      local rs, re, fname = fseg:find("([A-Z][%w_]*%.java)")
+      if rs then
+        local abs_s = paren_pos + rs
+        local abs_e = paren_pos + re + 1
+        out[#out + 1] = {
+          kind = "class",
+          s = abs_s,
+          e = abs_e,
+          text = fname,
+        }
       end
     end
   end
