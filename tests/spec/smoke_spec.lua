@@ -1,0 +1,13 @@
+describe("logjump", function()
+  it("loads and exposes setup", function()
+    local ok, mod = pcall(require, "logjump")
+    assert.is_true(ok)
+    assert.is_function(mod.setup)
+  end)
+
+  it("merges user config", function()
+    local config = require("logjump.config")
+    config.setup({ wrap = true })
+    assert.is_true(config.options.wrap)
+  end)
+end)
