@@ -1,7 +1,154 @@
+local Config    = require("logjump.config")
+local Highlight = require("logjump.highlight")
+local Scanner   = require("logjump.scanner")
+local Jump      = require("logjump.jump")
+local Open      = require("logjump.open")
+local Index     = require("logjump.index")
+local Project   = require("logjump.project")
+
 local M = {}
 
+local function debounce(fn, ms)
+  local timer
+  return function(...)
+    local args = { ... }
+    if timer then timer:stop(); timer:close() end
+    timer = (vim.uv or vim.loop).new_timer()
+    timer:start(ms, 0, vim.schedule_wrap(function()
+      timer:close(); timer = nil
+      fn(unpack(args))
+    end))
+  end
+end
+
+local function refresh(bufnr)
+  if not vim.api.nvim_buf_is_valid(bufnr) then return end
+  if vim.bo[bufnr].buftype ~= "terminal" then return end
+  Scanner.scan_window(bufnr)
+  local total = vim.api.nvim_buf_line_count(bufnr)
+  local lo = math.max(1, vim.fn.line("w0") - 200)
+  local hi = math.min(total, vim.fn.line("w$") + 200)
+  if hi >= lo then
+    Highlight.apply(bufnr, Scanner.records(bufnr), lo, hi)
+  end
+end
+
+local refresh_debounced = debounce(refresh, 150)
+
+local function map(bufnr, lhs, fn, desc)
+  vim.keymap.set("n", lhs, fn, { buffer = bufnr, silent = true, desc = desc })
+end
+
+local function attach(bufnr)
+  if vim.b[bufnr].logjump_attached then return end
+  vim.b[bufnr].logjump_attached = true
+  if Config.options.keymaps then
+    map(bufnr, "]e", function() Jump.next("error") end, "logjump: next error")
+    map(bufnr, "[e", function() Jump.prev("error") end, "logjump: prev error")
+    map(bufnr, "]w", function() Jump.next("warn")  end, "logjump: next warn")
+    map(bufnr, "[w", function() Jump.prev("warn")  end, "logjump: prev warn")
+    map(bufnr, "]c", function() Jump.next("class") end, "logjump: next class")
+    map(bufnr, "[c", function() Jump.prev("class") end, "logjump: prev class")
+    map(bufnr, "gd", function() Open.under_cursor() end, "logjump: open class")
+    map(bufnr, "go", function() Open.under_cursor() end, "logjump: open class")
+    map(bufnr, "gf", function()
+      if not Open.under_cursor() then
+        vim.cmd("normal! gf")
+      end
+    end, "logjump: open class or gf")
+    map(bufnr, "gF", function() Open.under_cursor({ with_line = true }) end, "logjump: open class:line")
+  end
+  refresh(bufnr)
+end
+
+function M.next(kind) return Jump.next(kind) end
+function M.prev(kind) return Jump.prev(kind) end
+function M.open_under_cursor(opts) return Open.under_cursor(opts) end
+
+local function with_root(fn)
+  local root = Project.find_root(vim.fn.getcwd())
+  if not root then
+    vim.notify("logjump: project root not found", vim.log.levels.WARN)
+    return
+  end
+  fn(root)
+end
+
 function M.setup(opts)
-  require("logjump.config").setup(opts)
+  Config.setup(opts)
+  Highlight.setup_groups()
+
+  local grp = vim.api.nvim_create_augroup("logjump", { clear = true })
+  vim.api.nvim_create_autocmd("TermOpen", {
+    group = grp, callback = function(ev) attach(ev.buf) end,
+  })
+  vim.api.nvim_create_autocmd("ModeChanged", {
+    group = grp, pattern = "*:nt",
+    callback = function(ev) refresh(ev.buf) end,
+  })
+  vim.api.nvim_create_autocmd("WinScrolled", {
+    group = grp,
+    callback = function()
+      local buf = vim.api.nvim_get_current_buf()
+      if vim.bo[buf].buftype == "terminal" and vim.api.nvim_get_mode().mode == "nt" then
+        refresh_debounced(buf)
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWritePost", {
+    group = grp, pattern = "*.java",
+    callback = function(ev)
+      local path = vim.api.nvim_buf_get_name(ev.buf)
+      local root = Project.find_root(path)
+      if root then Index.refresh_file(root, path) end
+    end,
+  })
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = grp, callback = function() Highlight.setup_groups() end,
+  })
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    group = grp, callback = function(ev) Scanner.reset(ev.buf) end,
+  })
+
+  vim.api.nvim_create_user_command("LogjumpIndex", function()
+    with_root(function(root) Index.build(root, function(r)
+      vim.notify("logjump: indexed " .. r.count .. " java files")
+    end) end)
+  end, {})
+
+  vim.api.nvim_create_user_command("LogjumpReindex", function()
+    with_root(function(root) Index.build(root, function(r)
+      vim.notify("logjump: reindexed " .. r.count .. " java files")
+    end) end)
+  end, {})
+
+  vim.api.nvim_create_user_command("LogjumpInfo", function()
+    local root = Project.find_root(vim.fn.getcwd())
+    local idx = root and Index.get(root)
+    local buf = vim.api.nvim_get_current_buf()
+    local r = vim.bo[buf].buftype == "terminal" and Scanner.records(buf) or nil
+    print(vim.inspect({
+      root = root,
+      indexed = idx and idx.count or 0,
+      buftype = vim.bo[buf].buftype,
+      records = r and { error = #r.error, warn = #r.warn, class = #r.class } or nil,
+    }))
+  end, {})
+
+  vim.api.nvim_create_user_command("LogjumpToggle", function()
+    local buf = vim.api.nvim_get_current_buf()
+    if vim.bo[buf].buftype ~= "terminal" then
+      vim.notify("logjump: not a terminal buffer", vim.log.levels.WARN)
+      return
+    end
+    if vim.b[buf].logjump_attached then
+      vim.b[buf].logjump_attached = false
+      Scanner.reset(buf)
+      vim.api.nvim_buf_clear_namespace(buf, Highlight.namespace(), 0, -1)
+    else
+      attach(buf)
+    end
+  end, {})
 end
 
 return M
