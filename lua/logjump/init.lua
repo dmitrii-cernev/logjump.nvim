@@ -35,28 +35,29 @@ end
 
 local refresh_debounced = debounce(refresh, 150)
 
-local function map(bufnr, lhs, fn, desc)
-  vim.keymap.set("n", lhs, fn, { buffer = bufnr, silent = true, desc = desc })
-end
+local KEYMAPS = { "]e", "[e", "]w", "[w", "]c", "[c", "gd", "go", "gf", "gF" }
 
 local function attach(bufnr)
   if vim.b[bufnr].logjump_attached then return end
   vim.b[bufnr].logjump_attached = true
   if Config.options.keymaps then
-    map(bufnr, "]e", function() Jump.next("error") end, "logjump: next error")
-    map(bufnr, "[e", function() Jump.prev("error") end, "logjump: prev error")
-    map(bufnr, "]w", function() Jump.next("warn")  end, "logjump: next warn")
-    map(bufnr, "[w", function() Jump.prev("warn")  end, "logjump: prev warn")
-    map(bufnr, "]c", function() Jump.next("class") end, "logjump: next class")
-    map(bufnr, "[c", function() Jump.prev("class") end, "logjump: prev class")
-    map(bufnr, "gd", function() Open.under_cursor() end, "logjump: open class")
-    map(bufnr, "go", function() Open.under_cursor() end, "logjump: open class")
-    map(bufnr, "gf", function()
-      if not Open.under_cursor() then
-        vim.cmd("normal! gf")
-      end
-    end, "logjump: open class or gf")
-    map(bufnr, "gF", function() Open.under_cursor({ with_line = true }) end, "logjump: open class:line")
+    local handlers = {
+      ["]e"] = function() Jump.next("error") end,
+      ["[e"] = function() Jump.prev("error") end,
+      ["]w"] = function() Jump.next("warn")  end,
+      ["[w"] = function() Jump.prev("warn")  end,
+      ["]c"] = function() Jump.next("class") end,
+      ["[c"] = function() Jump.prev("class") end,
+      ["gd"] = function() Open.under_cursor() end,
+      ["go"] = function() Open.under_cursor() end,
+      ["gf"] = function()
+        if not Open.under_cursor() then vim.cmd("normal! gf") end
+      end,
+      ["gF"] = function() Open.under_cursor({ with_line = true }) end,
+    }
+    for _, lhs in ipairs(KEYMAPS) do
+      vim.keymap.set("n", lhs, handlers[lhs], { buffer = bufnr, silent = true, desc = "logjump: " .. lhs })
+    end
   end
   refresh(bufnr)
 end
@@ -145,6 +146,11 @@ function M.setup(opts)
       vim.b[buf].logjump_attached = false
       Scanner.reset(buf)
       vim.api.nvim_buf_clear_namespace(buf, Highlight.namespace(), 0, -1)
+      if Config.options.keymaps then
+        for _, lhs in ipairs(KEYMAPS) do
+          pcall(vim.keymap.del, "n", lhs, { buffer = buf })
+        end
+      end
     else
       attach(buf)
     end
