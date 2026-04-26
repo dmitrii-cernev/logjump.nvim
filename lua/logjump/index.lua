@@ -13,7 +13,7 @@ local function fqn_for(path)
     if pkg then break end
   end
   f:close()
-  local base = path:match("([^/]+)%.java$")
+  local base = vim.fs.basename(path):match("^(.+)%.java$")
   if not base then return nil end
   if pkg then return pkg .. "." .. base, base end
   return base, base
@@ -42,7 +42,7 @@ local function fallback_walk(root, cb)
   local paths = {}
   for name, type_ in vim.fs.dir(root, { depth = 64 }) do
     if type_ == "file" and name:sub(-5) == ".java" then
-      paths[#paths + 1] = root .. "/" .. name
+      paths[#paths + 1] = vim.fs.joinpath(root, name)
     end
   end
   ingest_paths(root, paths, cb)
