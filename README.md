@@ -77,6 +77,10 @@ Defaults:
 require("logjump").setup({
   keymaps = true,            -- false to skip default mappings
   wrap = false,              -- wrap-around at first/last entry
+  auto_index = true,         -- auto-build the class index on VimEnter,
+                             -- TermOpen, or *.java BufReadPost when a
+                             -- Java project (pom.xml / build.gradle) is
+                             -- detected. Set false to require :LogjumpIndex.
   highlights = {
     error = "DiagnosticError",
     warn  = "DiagnosticWarn",

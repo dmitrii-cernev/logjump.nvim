@@ -3,6 +3,7 @@ local M = {}
 M.defaults = {
   keymaps = true,
   wrap = false,
+  auto_index = true,
   highlights = {
     error = "DiagnosticError",
     warn = "DiagnosticWarn",

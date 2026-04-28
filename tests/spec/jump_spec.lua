@@ -1,10 +1,15 @@
 local Scanner = require("logjump.scanner")
 local Jump    = require("logjump.jump")
 local Config  = require("logjump.config")
+local Filter  = require("logjump.filter")
 
 describe("jump", function()
   before_each(function()
     Config.setup({ wrap = false })
+    Filter._override = function() return true end
+  end)
+  after_each(function()
+    Filter._override = nil
   end)
 
   it("next moves to next error line", function()

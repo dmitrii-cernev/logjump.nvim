@@ -91,6 +91,36 @@ function M.next_any() return Jump.next_any() end
 function M.prev_any() return Jump.prev_any() end
 function M.open_under_cursor(opts) return Open.under_cursor(opts) end
 
+local function refresh_all_terminals()
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_valid(buf)
+      and vim.bo[buf].buftype == "terminal"
+      and vim.b[buf].logjump_attached then
+      Scanner.reset(buf)
+      for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+        vim.api.nvim_win_call(win, function() refresh(buf) end)
+      end
+    end
+  end
+end
+
+local in_flight = {}
+
+local function maybe_auto_index(start_path)
+  if not Config.options.auto_index then return end
+  if not start_path or start_path == "" then return end
+  local root = Project.find_root(start_path)
+  if not root then return end
+  if not Project.is_java_root(root) then return end
+  if Index.get(root) or in_flight[root] then return end
+  in_flight[root] = true
+  Index.build(root, function(r)
+    in_flight[root] = nil
+    vim.notify("logjump: auto-indexed " .. r.count .. " java files")
+    refresh_all_terminals()
+  end)
+end
+
 local function with_root(fn)
   local root = Project.find_root(vim.fn.getcwd())
   if not root then
@@ -106,7 +136,21 @@ function M.setup(opts)
 
   local grp = vim.api.nvim_create_augroup("logjump", { clear = true })
   vim.api.nvim_create_autocmd("TermOpen", {
-    group = grp, callback = function(ev) attach(ev.buf) end,
+    group = grp, callback = function(ev)
+      attach(ev.buf)
+      maybe_auto_index(vim.fn.getcwd())
+    end,
+  })
+  vim.api.nvim_create_autocmd("VimEnter", {
+    group = grp, callback = function()
+      maybe_auto_index(vim.fn.getcwd())
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufReadPost", {
+    group = grp, pattern = "*.java",
+    callback = function(ev)
+      maybe_auto_index(vim.api.nvim_buf_get_name(ev.buf))
+    end,
   })
   vim.api.nvim_create_autocmd("ModeChanged", {
     group = grp, pattern = "*:nt",
@@ -139,12 +183,14 @@ function M.setup(opts)
   vim.api.nvim_create_user_command("LogjumpIndex", function()
     with_root(function(root) Index.build(root, function(r)
       vim.notify("logjump: indexed " .. r.count .. " java files")
+      refresh_all_terminals()
     end) end)
   end, { desc = "Logjump: build the project Java class index" })
 
   vim.api.nvim_create_user_command("LogjumpReindex", function()
     with_root(function(root) Index.build(root, function(r)
       vim.notify("logjump: reindexed " .. r.count .. " java files")
+      refresh_all_terminals()
     end) end)
   end, { desc = "Logjump: rebuild the project Java class index" })
 

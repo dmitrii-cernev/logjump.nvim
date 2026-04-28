@@ -1,3 +1,5 @@
+local Filter = require("logjump.filter")
+
 local M = {}
 
 local NS_NAME = "logjump"
@@ -34,10 +36,12 @@ function M.apply(bufnr, records, lo, hi)
     local hl = KIND_TO_HL[kind]
     for _, r in ipairs(list) do
       if r.line >= lo and r.line <= hi then
-        pcall(vim.api.nvim_buf_set_extmark, bufnr, nsid, r.line - 1, r.col_start, {
-          end_col = r.col_end,
-          hl_group = hl,
-        })
+        if kind ~= "class" or Filter.is_project_class(r) then
+          pcall(vim.api.nvim_buf_set_extmark, bufnr, nsid, r.line - 1, r.col_start, {
+            end_col = r.col_end,
+            hl_group = hl,
+          })
+        end
       end
     end
   end

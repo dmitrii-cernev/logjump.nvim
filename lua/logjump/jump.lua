@@ -1,6 +1,13 @@
 local Scanner = require("logjump.scanner")
 local Config  = require("logjump.config")
+local Filter  = require("logjump.filter")
 local M = {}
+
+local function records_for(bufnr, kind)
+  local list = Scanner.records(bufnr)[kind]
+  if kind == "class" then return Filter.filter_classes(list) end
+  return list
+end
 
 local function lower_bound(list, line, col)
   local lo, hi = 1, #list + 1
@@ -41,7 +48,7 @@ end
 function M.next(kind)
   local bufnr = vim.api.nvim_get_current_buf()
   Scanner.scan_window(bufnr)
-  local list = Scanner.records(bufnr)[kind]
+  local list = records_for(bufnr, kind)
   local cur = vim.api.nvim_win_get_cursor(0)
   local idx = lower_bound(list, cur[1], cur[2])
   if idx > #list and Config.options.wrap then idx = 1 end
@@ -51,7 +58,7 @@ end
 function M.prev(kind)
   local bufnr = vim.api.nvim_get_current_buf()
   Scanner.scan_window(bufnr)
-  local list = Scanner.records(bufnr)[kind]
+  local list = records_for(bufnr, kind)
   local cur = vim.api.nvim_win_get_cursor(0)
   local idx = upper_bound_before(list, cur[1], cur[2])
   if idx == 0 and Config.options.wrap then idx = #list end
@@ -68,7 +75,7 @@ function M.next_any()
   local cline, ccol = cur[1], cur[2]
   local best
   for _, kind in ipairs(KINDS) do
-    local list = recs[kind]
+    local list = (kind == "class") and Filter.filter_classes(recs.class) or recs[kind]
     local idx = lower_bound(list, cline, ccol)
     if idx > #list and Config.options.wrap then idx = 1 end
     local r = list[idx]
@@ -93,7 +100,7 @@ function M.prev_any()
   local cline, ccol = cur[1], cur[2]
   local best
   for _, kind in ipairs(KINDS) do
-    local list = recs[kind]
+    local list = (kind == "class") and Filter.filter_classes(recs.class) or recs[kind]
     local idx = upper_bound_before(list, cline, ccol)
     if idx == 0 and Config.options.wrap then idx = #list end
     local r = list[idx]
