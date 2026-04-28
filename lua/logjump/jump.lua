@@ -58,4 +58,56 @@ function M.prev(kind)
   return move(bufnr, list, idx, kind)
 end
 
+local KINDS = { "error", "warn", "class" }
+
+function M.next_any()
+  local bufnr = vim.api.nvim_get_current_buf()
+  Scanner.scan_window(bufnr)
+  local recs = Scanner.records(bufnr)
+  local cur = vim.api.nvim_win_get_cursor(0)
+  local cline, ccol = cur[1], cur[2]
+  local best
+  for _, kind in ipairs(KINDS) do
+    local list = recs[kind]
+    local idx = lower_bound(list, cline, ccol)
+    if idx > #list and Config.options.wrap then idx = 1 end
+    local r = list[idx]
+    if r then
+      if not best or r.line < best.r.line
+        or (r.line == best.r.line and r.col_start < best.r.col_start) then
+        best = { r = r, kind = kind }
+      end
+    end
+  end
+  if not best then return false end
+  local col = (best.kind == "class") and best.r.col_start or 0
+  vim.api.nvim_win_set_cursor(0, { best.r.line, col })
+  return true
+end
+
+function M.prev_any()
+  local bufnr = vim.api.nvim_get_current_buf()
+  Scanner.scan_window(bufnr)
+  local recs = Scanner.records(bufnr)
+  local cur = vim.api.nvim_win_get_cursor(0)
+  local cline, ccol = cur[1], cur[2]
+  local best
+  for _, kind in ipairs(KINDS) do
+    local list = recs[kind]
+    local idx = upper_bound_before(list, cline, ccol)
+    if idx == 0 and Config.options.wrap then idx = #list end
+    local r = list[idx]
+    if r then
+      if not best or r.line > best.r.line
+        or (r.line == best.r.line and r.col_start > best.r.col_start) then
+        best = { r = r, kind = kind }
+      end
+    end
+  end
+  if not best then return false end
+  local col = (best.kind == "class") and best.r.col_start or 0
+  vim.api.nvim_win_set_cursor(0, { best.r.line, col })
+  return true
+end
+
 return M

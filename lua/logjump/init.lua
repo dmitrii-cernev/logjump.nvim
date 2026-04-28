@@ -35,7 +35,26 @@ end
 
 local refresh_debounced = debounce(refresh, 150)
 
-local KEYMAPS = { "]e", "[e", "]w", "[w", "]c", "[c", "gd", "go", "gf", "gF" }
+local KEYMAPS = {
+  "]e", "[e", "]w", "[w", "]c", "[c",
+  "]]", "[[",
+  "gd", "go", "gf", "gF",
+}
+
+local KEY_DESC = {
+  ["]e"] = "Logjump: next error",
+  ["[e"] = "Logjump: prev error",
+  ["]w"] = "Logjump: next warning",
+  ["[w"] = "Logjump: prev warning",
+  ["]c"] = "Logjump: next class",
+  ["[c"] = "Logjump: prev class",
+  ["]]"] = "Logjump: next entry (any kind)",
+  ["[["] = "Logjump: prev entry (any kind)",
+  ["gd"] = "Logjump: open class under cursor",
+  ["go"] = "Logjump: open class under cursor",
+  ["gf"] = "Logjump: open class under cursor (fallback to built-in gf)",
+  ["gF"] = "Logjump: open class under cursor at line",
+}
 
 local function attach(bufnr)
   if vim.b[bufnr].logjump_attached then return end
@@ -48,6 +67,8 @@ local function attach(bufnr)
       ["[w"] = function() Jump.prev("warn")  end,
       ["]c"] = function() Jump.next("class") end,
       ["[c"] = function() Jump.prev("class") end,
+      ["]]"] = function() Jump.next_any() end,
+      ["[["] = function() Jump.prev_any() end,
       ["gd"] = function() Open.under_cursor() end,
       ["go"] = function() Open.under_cursor() end,
       ["gf"] = function()
@@ -56,7 +77,9 @@ local function attach(bufnr)
       ["gF"] = function() Open.under_cursor({ with_line = true }) end,
     }
     for _, lhs in ipairs(KEYMAPS) do
-      vim.keymap.set("n", lhs, handlers[lhs], { buffer = bufnr, silent = true, desc = "logjump: " .. lhs })
+      vim.keymap.set("n", lhs, handlers[lhs], {
+        buffer = bufnr, silent = true, desc = KEY_DESC[lhs],
+      })
     end
   end
   refresh(bufnr)
@@ -64,6 +87,8 @@ end
 
 function M.next(kind) return Jump.next(kind) end
 function M.prev(kind) return Jump.prev(kind) end
+function M.next_any() return Jump.next_any() end
+function M.prev_any() return Jump.prev_any() end
 function M.open_under_cursor(opts) return Open.under_cursor(opts) end
 
 local function with_root(fn)
@@ -115,13 +140,13 @@ function M.setup(opts)
     with_root(function(root) Index.build(root, function(r)
       vim.notify("logjump: indexed " .. r.count .. " java files")
     end) end)
-  end, {})
+  end, { desc = "Logjump: build the project Java class index" })
 
   vim.api.nvim_create_user_command("LogjumpReindex", function()
     with_root(function(root) Index.build(root, function(r)
       vim.notify("logjump: reindexed " .. r.count .. " java files")
     end) end)
-  end, {})
+  end, { desc = "Logjump: rebuild the project Java class index" })
 
   vim.api.nvim_create_user_command("LogjumpInfo", function()
     local root = Project.find_root(vim.fn.getcwd())
@@ -134,7 +159,7 @@ function M.setup(opts)
       buftype = vim.bo[buf].buftype,
       records = r and { error = #r.error, warn = #r.warn, class = #r.class } or nil,
     }))
-  end, {})
+  end, { desc = "Logjump: show project root, index size, and current buffer match counts" })
 
   vim.api.nvim_create_user_command("LogjumpToggle", function()
     local buf = vim.api.nvim_get_current_buf()
@@ -154,7 +179,7 @@ function M.setup(opts)
     else
       attach(buf)
     end
-  end, {})
+  end, { desc = "Logjump: attach/detach plugin in the current terminal buffer" })
 end
 
 return M

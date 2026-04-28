@@ -19,6 +19,7 @@ A Neovim plugin that adds error, warning, and class navigation to terminal buffe
 | `]e` `[e` | next/prev error |
 | `]w` `[w` | next/prev warning |
 | `]c` `[c` | next/prev class |
+| `]]` `[[` | next/prev entry of any kind |
 | `gd` `go` | open class file |
 | `gf` | open class, fallback to built-in `gf` |
 | `gF` | open class at line |
