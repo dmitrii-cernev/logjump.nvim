@@ -116,4 +116,32 @@ describe("patterns.scan_line", function()
     assert.same(1, levels)
     assert.same("error", r[1].kind)
   end)
+
+  it("extracts FQNs from method-signature lines (return type + method)", function()
+    local line = "public md.cernev.hibernate.entity.Issue md.cernev.hibernate.entity.controller.IssueController.create(md.cernev.hibe"
+    local r = P.scan_line(line)
+    local fqns = {}
+    for _, m in ipairs(r) do
+      if m.kind == "class" and m.fqn then fqns[m.fqn] = true end
+    end
+    assert.is_true(fqns["md.cernev.hibernate.entity.Issue"])
+    assert.is_true(fqns["md.cernev.hibernate.entity.controller.IssueController"])
+  end)
+
+  it("does not extract FQNs from prose lines lacking method-signature shape", function()
+    local r = P.scan_line("see com.example.foo for details")
+    for _, m in ipairs(r) do
+      assert.not_equal("class", m.kind)
+    end
+  end)
+
+  it("method-signature span exclusive-end matches FQN exactly", function()
+    local line = "public md.cernev.foo.Bar md.cernev.foo.Svc.run(args)"
+    local r = P.scan_line(line)
+    for _, m in ipairs(r) do
+      if m.kind == "class" and m.fqn then
+        assert.same(m.fqn, line:sub(m.s, m.e - 1))
+      end
+    end
+  end)
 end)

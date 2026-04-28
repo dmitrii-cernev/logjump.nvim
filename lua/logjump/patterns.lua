@@ -123,6 +123,78 @@ local function is_structural(line)
   return false
 end
 
+-- Heuristic: line contains a Java method-signature shape, i.e.
+-- `<id>.<UpperClass>.<lowerMethod>(`. Used to widen FQN extraction beyond
+-- strict stack-trace `at` frames (e.g. Spring/reflection signature dumps).
+local METHOD_SIG = "[%w_$]+%.[A-Z][%w_$]*%.[a-z][%w_]*%("
+
+local function has_method_signature(line)
+  return line:find(METHOD_SIG) ~= nil
+end
+
+-- Walk `line` and invoke `on_match(text, s, e)` for every FQN-shaped dotted
+-- token: lower(.lower)*.Upper. If the run is immediately followed by `(`,
+-- the last segment is treated as a method name and dropped (so we capture
+-- the FQN, not `<FQN>.method`). 1-based start, exclusive end.
+local function each_fqn(line, on_match)
+  local n = #line
+  local i = 1
+  while i <= n do
+    local run_s = line:find("[%w_$]", i)
+    if not run_s then break end
+    -- Only start a dotted-token walk if this is the beginning of an
+    -- identifier (preceded by non-identifier or string start).
+    local prev = run_s > 1 and line:sub(run_s - 1, run_s - 1) or nil
+    if prev and (prev:match("[%w_$%.]")) then
+      -- mid-identifier, skip past this token
+      local _, seg_e = line:find("^[%w_$]+", run_s)
+      i = (seg_e or run_s) + 1
+    else
+      local tokens = {}
+      local cur = run_s
+      while true do
+        local seg_s, seg_e = line:find("^[%w_$]+", cur)
+        if not seg_s then break end
+        tokens[#tokens + 1] = {
+          s = seg_s, e = seg_e + 1, first = line:sub(seg_s, seg_s),
+        }
+        cur = seg_e + 1
+        if line:sub(cur, cur) == "." then
+          cur = cur + 1
+        else
+          break
+        end
+      end
+      local end_pos = tokens[#tokens] and tokens[#tokens].e or cur
+      -- If a `(` immediately follows the last segment, treat it as a method.
+      if line:sub(end_pos, end_pos) == "(" and #tokens >= 2 then
+        tokens[#tokens] = nil
+      end
+      if #tokens >= 2 then
+        local last = tokens[#tokens]
+        if last.first:match("[A-Z]") then
+          local saw_lower = false
+          local start_idx = #tokens
+          for j = #tokens - 1, 1, -1 do
+            if tokens[j].first:match("[a-z]") then
+              saw_lower = true
+              start_idx = j
+            else
+              break
+            end
+          end
+          if saw_lower then
+            local fs = tokens[start_idx].s
+            local fe = last.e
+            on_match(line:sub(fs, fe - 1), fs, fe)
+          end
+        end
+      end
+      i = end_pos + 1
+    end
+  end
+end
+
 function M.scan_line(line)
   if not line or #line == 0 or #line > MAX_LINE then return {} end
 
@@ -155,6 +227,14 @@ function M.scan_line(line)
         text = line:sub(best_s, best_e - 1),
       }
     end
+  end
+
+  -- Class extraction (broader): on non-structural lines that contain a
+  -- Java method-signature shape (Spring/reflection signature dumps).
+  if not structural and has_method_signature(line) then
+    each_fqn(line, function(fqn, fs, fe)
+      out[#out + 1] = { kind = "class", s = fs, e = fe, text = fqn, fqn = fqn }
+    end)
   end
 
   -- Class extraction: only on `at` frame lines.
